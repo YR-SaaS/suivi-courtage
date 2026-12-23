@@ -25,6 +25,14 @@ export default function DashboardCourtier() {
   const [messageErreur, setMessageErreur] = useState('');
   const [messageSucces, setMessageSucces] = useState('');
 
+  // États pour le changement de mot de passe
+  const [doitChangerMdp, setDoitChangerMdp] = useState(false);
+  const [nouveauMdp, setNouveauMdp] = useState('');
+  const [confirmationMdp, setConfirmationMdp] = useState('');
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+  const [mdpMessage, setMdpMessage] = useState('');
+  const [mdpErreur, setMdpErreur] = useState('');
+
   const chargerDossiers = async (idCabinet, preferId = null) => {
     const { data: liste, error } = await supabase
       .from('dossiers')
@@ -65,6 +73,8 @@ export default function DashboardCourtier() {
         setLoading(false);
         return;
       }
+
+      setDoitChangerMdp(Boolean(userData.user.user_metadata?.doit_changer_mdp));
 
       const { data: courtier, error: courtierError } = await supabase
         .from('courtiers')
@@ -109,16 +119,21 @@ export default function DashboardCourtier() {
     );
   };
 
-  const setStatutEtape = (cleEtape, nouveauStatut) => {
+  const setStatutEtape = (etapeId, nouveauStatut) => {
     mettreAJourLocal((d) => ({
       ...d,
-      etapes_json: {
-        ...d.etapes_json,
-        [cleEtape]: {
-          ...d.etapes_json[cleEtape],
-          statut: nouveauStatut,
-        },
-      },
+      etapes_json: d.etapes_json.map((etape) =>
+        etape.id === etapeId ? { ...etape, statut: nouveauStatut } : etape
+      ),
+    }));
+  };
+
+  const setCommentaireEtape = (etapeId, nouveauCommentaire) => {
+    mettreAJourLocal((d) => ({
+      ...d,
+      etapes_json: d.etapes_json.map((etape) =>
+        etape.id === etapeId ? { ...etape, commentaire: nouveauCommentaire } : etape
+      ),
     }));
   };
 
@@ -222,6 +237,39 @@ export default function DashboardCourtier() {
     alert('Lien client copié : ' + url);
   };
 
+  const handleChangerMotDePasse = async (e) => {
+    e.preventDefault();
+    setMdpMessage('');
+    setMdpErreur('');
+
+    if (nouveauMdp.length < 8) {
+      setMdpErreur('Le mot de passe doit contenir au moins 8 caractères.');
+      return;
+    }
+
+    if (nouveauMdp !== confirmationMdp) {
+      setMdpErreur('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
+
+    setUpdatingPassword(true);
+    const { error } = await supabase.auth.updateUser({
+      password: nouveauMdp,
+      data: { doit_changer_mdp: false },
+    });
+    setUpdatingPassword(false);
+
+    if (error) {
+      setMdpErreur('Impossible de mettre à jour le mot de passe : ' + error.message);
+      return;
+    }
+
+    setDoitChangerMdp(false);
+    setNouveauMdp('');
+    setConfirmationMdp('');
+    setMdpMessage('Mot de passe mis à jour avec succès.');
+  };
+
   const handleDeconnexion = async () => {
     await supabase.auth.signOut();
     navigate('/login', { replace: true });
@@ -235,7 +283,7 @@ export default function DashboardCourtier() {
     ? calculerEcheances(dossierActif.date_reception_offre, dossierActif.date_signature_notaire)
     : null;
 
-  const etapes = dossierActif?.etapes_json;
+  const etapes = dossierActif ? normaliserEtapes(dossierActif.etapes_json) : [];
   const corr = dossierActif?.correspondants_json;
 
   return (
@@ -243,13 +291,35 @@ export default function DashboardCourtier() {
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-slate-900">Espace Courtier</h1>
-          <button
-            onClick={handleDeconnexion}
-            className="px-3 py-1.5 rounded-lg border bg-white text-xs font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Déconnexion
-          </button>
+          <div className="flex items-center gap-2">
+            <a
+              href="#changer-mot-de-passe"
+              className="px-3 py-1.5 rounded-lg border bg-white text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Mot de passe
+            </a>
+            <button
+              onClick={handleDeconnexion}
+              className="px-3 py-1.5 rounded-lg border bg-white text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Déconnexion
+            </button>
+          </div>
         </div>
+
+        {doitChangerMdp && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Vous utilisez un mot de passe temporaire. Pensez à le personnaliser ci-dessous.
+            </span>
+            <a
+              href="#changer-mot-de-passe"
+              className="text-xs font-semibold underline hover:text-amber-950"
+            >
+              Modifier maintenant
+            </a>
+          </div>
+        )}
 
         {messageErreur && (
           <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
@@ -440,265 +510,57 @@ export default function DashboardCourtier() {
                   </div>
                 </div>
 
-                {/* Étape 1 : Montage */}
-                <div className="border rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-semibold text-slate-900">{etapes.montage.titre}</h3>
-                    <select
-                      value={etapes.montage.statut}
-                      onChange={(e) => setStatutEtape('montage', e.target.value)}
-                      className="border rounded px-2 py-1 text-xs"
-                    >
-                      <option value="a_faire">À faire</option>
-                      <option value="en_cours">En cours</option>
-                      <option value="valide">Validé</option>
-                    </select>
+                {/* Parcours en 16 étapes */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-semibold text-slate-900">
+                      Suivi du dossier ({etapes.length} étapes)
+                    </h3>
+                    <span className="text-xs text-slate-500">
+                      {etapes.filter((e) => e.statut === 'valide').length} / {etapes.length} validées
+                    </span>
                   </div>
 
-                  {Object.entries(etapes.montage.sousEtapes).map(([key, item]) => (
-                    <label key={key} className="flex items-center gap-2 text-sm text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(item.fait)}
-                        onChange={(e) =>
-                          mettreAJourLocal((d) => ({
-                            ...d,
-                            etapes_json: {
-                              ...d.etapes_json,
-                              montage: {
-                                ...d.etapes_json.montage,
-                                sousEtapes: {
-                                  ...d.etapes_json.montage.sousEtapes,
-                                  [key]: { ...item, fait: e.target.checked },
-                                },
-                              },
-                            },
-                          }))
-                        }
-                      />
-                      {item.label}
-                    </label>
+                  {etapes.map((etape, index) => (
+                    <div key={etape.id} className="border rounded-xl p-4 space-y-2.5 bg-white">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="font-medium text-sm text-slate-900">
+                          <span className="text-xs font-semibold text-blue-700 mr-2">
+                            Étape {index + 1} :
+                          </span>
+                          {etape.titre}
+                        </div>
+
+                        <select
+                          value={etape.statut ?? ''}
+                          onChange={(e) => setStatutEtape(etape.id, e.target.value)}
+                          className="border rounded-lg px-2.5 py-1.5 text-xs font-medium bg-slate-50 self-start sm:self-auto"
+                        >
+                          <option value="">— Aucun statut —</option>
+                          <option value="a_faire">À faire</option>
+                          <option value="en_cours">En cours</option>
+                          <option value="valide">Validé</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <input
+                          type="text"
+                          placeholder="Ajouter un commentaire pour cette étape (visible côté client)..."
+                          value={etape.commentaire || ''}
+                          onChange={(e) => setCommentaireEtape(etape.id, e.target.value)}
+                          className="w-full border rounded-lg px-3 py-1.5 text-xs text-slate-700"
+                        />
+                      </div>
+                    </div>
                   ))}
-                </div>
-
-                {/* Étape 2 : Assurances */}
-                <div className="border rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-semibold text-slate-900">{etapes.assurances.titre}</h3>
-                    <select
-                      value={etapes.assurances.statut}
-                      onChange={(e) => setStatutEtape('assurances', e.target.value)}
-                      className="border rounded px-2 py-1 text-xs"
-                    >
-                      <option value="a_faire">À faire</option>
-                      <option value="en_cours">En cours</option>
-                      <option value="valide">Validé</option>
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm text-slate-700">
-                    <div className="space-y-2 bg-slate-50 p-3 rounded-lg">
-                      <div className="font-medium text-slate-900">
-                        {etapes.assurances.assurancePret.label}
-                      </div>
-                      {[
-                        ['proposition', 'Proposition remise'],
-                        ['adhesionSignee', 'Adhésion signée'],
-                        ['accordAssureur', 'Accord assureur'],
-                      ].map(([champ, libelle]) => (
-                        <label key={champ} className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(etapes.assurances.assurancePret[champ])}
-                            onChange={(e) =>
-                              mettreAJourLocal((d) => ({
-                                ...d,
-                                etapes_json: {
-                                  ...d.etapes_json,
-                                  assurances: {
-                                    ...d.etapes_json.assurances,
-                                    assurancePret: {
-                                      ...d.etapes_json.assurances.assurancePret,
-                                      [champ]: e.target.checked,
-                                    },
-                                  },
-                                },
-                              }))
-                            }
-                          />
-                          {libelle}
-                        </label>
-                      ))}
-                    </div>
-
-                    <div className="space-y-2 bg-slate-50 p-3 rounded-lg">
-                      <div className="font-medium text-slate-900">
-                        {etapes.assurances.assuranceBiens.label}
-                      </div>
-                      {[
-                        ['proposition', 'Proposition remise'],
-                        ['souscrite', 'Contrat souscrit'],
-                        ['priseEffetSignature', 'Effet à la signature'],
-                      ].map(([champ, libelle]) => (
-                        <label key={champ} className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(etapes.assurances.assuranceBiens[champ])}
-                            onChange={(e) =>
-                              mettreAJourLocal((d) => ({
-                                ...d,
-                                etapes_json: {
-                                  ...d.etapes_json,
-                                  assurances: {
-                                    ...d.etapes_json.assurances,
-                                    assuranceBiens: {
-                                      ...d.etapes_json.assurances.assuranceBiens,
-                                      [champ]: e.target.checked,
-                                    },
-                                  },
-                                },
-                              }))
-                            }
-                          />
-                          {libelle}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Étape 3 : Offre de prêt (Loi Scrivener) */}
-                <div className="border rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-semibold text-slate-900">{etapes.offrePret.titre}</h3>
-                    <select
-                      value={etapes.offrePret.statut}
-                      onChange={(e) => setStatutEtape('offrePret', e.target.value)}
-                      className="border rounded px-2 py-1 text-xs"
-                    >
-                      <option value="a_faire">À faire</option>
-                      <option value="en_cours">En cours</option>
-                      <option value="valide">Validé</option>
-                    </select>
-                  </div>
-
-                  <div className="flex flex-wrap gap-6 text-sm text-slate-700">
-                    {[
-                      ['offreEmise', 'Offre émise par la banque'],
-                      ['conformiteConfirmee', 'Délai 11j / conformité confirmée'],
-                    ].map(([champ, libelle]) => (
-                      <label key={champ} className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(etapes.offrePret[champ])}
-                          onChange={(e) =>
-                            mettreAJourLocal((d) => ({
-                              ...d,
-                              etapes_json: {
-                                ...d.etapes_json,
-                                offrePret: {
-                                  ...d.etapes_json.offrePret,
-                                  [champ]: e.target.checked,
-                                },
-                              },
-                            }))
-                          }
-                        />
-                        {libelle}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Étape 4 : Préparation notaire */}
-                <div className="border rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-semibold text-slate-900">{etapes.notaire.titre}</h3>
-                    <select
-                      value={etapes.notaire.statut}
-                      onChange={(e) => setStatutEtape('notaire', e.target.value)}
-                      className="border rounded px-2 py-1 text-xs"
-                    >
-                      <option value="a_faire">À faire</option>
-                      <option value="en_cours">En cours</option>
-                      <option value="valide">Validé</option>
-                    </select>
-                  </div>
-
-                  <div className="flex flex-wrap gap-6 text-sm text-slate-700">
-                    {[
-                      ['appelFondsJ6Recu', 'Appel de fonds reçu (J-6)'],
-                      ['apportJ4Effectue', 'Apport versé au notaire (J-4)'],
-                    ].map(([champ, libelle]) => (
-                      <label key={champ} className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(etapes.notaire[champ])}
-                          onChange={(e) =>
-                            mettreAJourLocal((d) => ({
-                              ...d,
-                              etapes_json: {
-                                ...d.etapes_json,
-                                notaire: {
-                                  ...d.etapes_json.notaire,
-                                  [champ]: e.target.checked,
-                                },
-                              },
-                            }))
-                          }
-                        />
-                        {libelle}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Étape 5 : Déblocage des fonds et signature */}
-                <div className="border rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-semibold text-slate-900">{etapes.signature.titre}</h3>
-                    <select
-                      value={etapes.signature.statut}
-                      onChange={(e) => setStatutEtape('signature', e.target.value)}
-                      className="border rounded px-2 py-1 text-xs"
-                    >
-                      <option value="a_faire">À faire</option>
-                      <option value="en_cours">En cours</option>
-                      <option value="valide">Validé</option>
-                    </select>
-                  </div>
-
-                  <div className="flex flex-wrap gap-6 text-sm text-slate-700">
-                    {[
-                      ['fondsDisponibles', 'Fonds débloqués chez le notaire'],
-                      ['acteSigne', 'Acte authentique signé'],
-                    ].map(([champ, libelle]) => (
-                      <label key={champ} className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(etapes.signature[champ])}
-                          onChange={(e) =>
-                            mettreAJourLocal((d) => ({
-                              ...d,
-                              etapes_json: {
-                                ...d.etapes_json,
-                                signature: {
-                                  ...d.etapes_json.signature,
-                                  [champ]: e.target.checked,
-                                },
-                              },
-                            }))
-                          }
-                        />
-                        {libelle}
-                      </label>
-                    ))}
-                  </div>
                 </div>
 
                 {/* Correspondants */}
                 <div className="border rounded-xl p-4 space-y-3">
-                  <h3 className="font-semibold text-sm text-slate-900">Correspondants (visible côté client)</h3>
+                  <h3 className="font-semibold text-sm text-slate-900">
+                    Correspondants (visible côté client)
+                  </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <div className="text-xs font-semibold text-slate-500 uppercase">Notaire</div>
@@ -711,7 +573,10 @@ export default function DashboardCourtier() {
                             ...d,
                             correspondants_json: {
                               ...d.correspondants_json,
-                              notaire: { ...d.correspondants_json.notaire, notaire: e.target.value },
+                              notaire: {
+                                ...d.correspondants_json.notaire,
+                                notaire: e.target.value,
+                              },
                             },
                           }))
                         }
@@ -726,7 +591,10 @@ export default function DashboardCourtier() {
                             ...d,
                             correspondants_json: {
                               ...d.correspondants_json,
-                              notaire: { ...d.correspondants_json.notaire, telephone: e.target.value },
+                              notaire: {
+                                ...d.correspondants_json.notaire,
+                                telephone: e.target.value,
+                              },
                             },
                           }))
                         }
@@ -745,7 +613,10 @@ export default function DashboardCourtier() {
                             ...d,
                             correspondants_json: {
                               ...d.correspondants_json,
-                              banque: { ...d.correspondants_json.banque, conseiller: e.target.value },
+                              banque: {
+                                ...d.correspondants_json.banque,
+                                conseiller: e.target.value,
+                              },
                             },
                           }))
                         }
@@ -760,7 +631,10 @@ export default function DashboardCourtier() {
                             ...d,
                             correspondants_json: {
                               ...d.correspondants_json,
-                              banque: { ...d.correspondants_json.banque, telephone: e.target.value },
+                              banque: {
+                                ...d.correspondants_json.banque,
+                                telephone: e.target.value,
+                              },
                             },
                           }))
                         }
@@ -775,17 +649,75 @@ export default function DashboardCourtier() {
                   <h3 className="font-semibold text-sm text-slate-900">Message / Note au client</h3>
                   <textarea
                     rows={3}
+                    placeholder="Information affichée sur l'espace de suivi client..."
                     value={dossierActif.note_courtier || ''}
                     onChange={(e) =>
                       mettreAJourLocal((d) => ({ ...d, note_courtier: e.target.value }))
                     }
-                    className="w-full border rounded px-2.5 py-1.5 text-sm"
+                    className="w-full border rounded-lg px-3 py-2 text-sm"
                   />
                 </div>
               </div>
             )}
           </div>
         </div>
+
+        {/* Sécurité : changement de mot de passe */}
+        <form
+          id="changer-mot-de-passe"
+          onSubmit={handleChangerMotDePasse}
+          className="bg-white p-5 rounded-xl border shadow-sm space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold text-slate-900">Changer mon mot de passe</h2>
+              <p className="text-xs text-slate-500">
+                Recommandé dès votre première connexion si un mot de passe temporaire vous a été remis.
+              </p>
+            </div>
+          </div>
+
+          {mdpErreur && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {mdpErreur}
+            </div>
+          )}
+
+          {mdpMessage && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+              {mdpMessage}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="password"
+              required
+              minLength={8}
+              placeholder="Nouveau mot de passe (8 car. min.)"
+              value={nouveauMdp}
+              onChange={(e) => setNouveauMdp(e.target.value)}
+              className="border rounded-lg px-3 py-2 text-sm"
+            />
+            <input
+              type="password"
+              required
+              minLength={8}
+              placeholder="Confirmer le nouveau mot de passe"
+              value={confirmationMdp}
+              onChange={(e) => setConfirmationMdp(e.target.value)}
+              className="border rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={updatingPassword}
+            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50"
+          >
+            {updatingPassword ? 'Mise à jour...' : 'Mettre à jour le mot de passe'}
+          </button>
+        </form>
       </div>
     </div>
   );
