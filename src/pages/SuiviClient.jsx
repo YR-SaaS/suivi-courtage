@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   FileSignature,
@@ -19,9 +19,11 @@ import {
   Sparkles,
   ChevronLeft,
   ChevronRight,
+  Calendar,
+  MessageSquare,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { normaliserEtapes, normaliserCorrespondants } from '../lib/dossierSchema';
+import { normaliserEtapes } from '../lib/dossierSchema';
 import { calculerEcheances, formatDateFr } from '../lib/delaisImmo';
 
 const ICONES_PAR_ETAPE = [
@@ -51,7 +53,7 @@ function badgeStatut(statut) {
   if (statut === 'valide') {
     return {
       label: 'Validé',
-      classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      classes: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
     };
   }
   if (statut === 'en_cours') {
@@ -91,6 +93,7 @@ export default function SuiviClient() {
   const [indexActif, setIndexActif] = useState(0);
 
   const cartesRefs = useRef([]);
+  const pastillesRefs = useRef([]);
   const initialisationFaiteRef = useRef(false);
 
   useEffect(() => {
@@ -144,11 +147,6 @@ export default function SuiviClient() {
     [dossier]
   );
 
-  const corr = useMemo(
-    () => (dossier ? normaliserCorrespondants(dossier.correspondants_json) : null),
-    [dossier]
-  );
-
   const echeances = useMemo(
     () =>
       dossier
@@ -156,6 +154,19 @@ export default function SuiviClient() {
         : null,
     [dossier]
   );
+
+  const centrerElement = useCallback((idx, behavior = 'smooth') => {
+    cartesRefs.current[idx]?.scrollIntoView({
+      behavior,
+      inline: 'center',
+      block: 'nearest',
+    });
+    pastillesRefs.current[idx]?.scrollIntoView({
+      behavior,
+      inline: 'center',
+      block: 'nearest',
+    });
+  }, []);
 
   useEffect(() => {
     if (etapes.length === 0 || initialisationFaiteRef.current) return;
@@ -165,25 +176,40 @@ export default function SuiviClient() {
     initialisationFaiteRef.current = true;
 
     requestAnimationFrame(() => {
-      cartesRefs.current[depart]?.scrollIntoView({
-        behavior: 'smooth',
-        inline: 'center',
-        block: 'nearest',
-      });
+      centrerElement(depart, 'smooth');
     });
-  }, [etapes]);
+  }, [etapes, centrerElement]);
 
-  const allerVersEtape = (nouvelIndex) => {
-    if (etapes.length === 0) return;
-    const borne = Math.max(0, Math.min(etapes.length - 1, nouvelIndex));
-    setIndexActif(borne);
+  const allerVersEtape = useCallback(
+    (nouvelIndex) => {
+      if (etapes.length === 0) return;
+      const borne = Math.max(0, Math.min(etapes.length - 1, nouvelIndex));
+      setIndexActif(borne);
+      centrerElement(borne, 'smooth');
+    },
+    [etapes.length, centrerElement]
+  );
 
-    cartesRefs.current[borne]?.scrollIntoView({
-      behavior: 'smooth',
-      inline: 'center',
-      block: 'nearest',
-    });
-  };
+  // Navigation au clavier via les flèches Gauche / Droite
+  useEffect(() => {
+    if (loading || erreur || etapes.length === 0) return;
+
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        allerVersEtape(indexActif - 1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        allerVersEtape(indexActif + 1);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [loading, erreur, etapes.length, indexActif, allerVersEtape]);
 
   if (loading) {
     return (
@@ -196,7 +222,7 @@ export default function SuiviClient() {
   if (erreur || !dossier) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white rounded-2xl border p-6 shadow-sm space-y-2">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-7 shadow-sm space-y-2">
           <h1 className="text-lg font-bold text-slate-900">Suivi indisponible</h1>
           <p className="text-sm text-red-700">{erreur || 'Dossier introuvable.'}</p>
         </div>
@@ -211,76 +237,88 @@ export default function SuiviClient() {
   const badgeCourant = etapeCourante ? badgeStatut(etapeCourante.statut) : null;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/80 via-slate-50 to-slate-100/60 py-8 px-4 sm:px-6">
       <div className="max-w-5xl mx-auto space-y-6">
-        {/* En-tête et progression */}
-        <div className="bg-white rounded-2xl border shadow-sm p-6 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-                Référence {dossier.reference_dossier}
+        {/* En-tête premium */}
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 text-white text-[11px] font-semibold tracking-wider uppercase">
+                Dossier {dossier.reference_dossier}
               </div>
-              <h1 className="text-2xl font-bold text-slate-900 mt-0.5">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
                 Suivi de financement — {dossier.client_nom}
               </h1>
-              <p className="text-xs text-slate-500 mt-1">
-                Vue en lecture seule mise à jour par votre courtier.
+              <p className="text-sm text-slate-500">
+                Consultez en temps réel l’avancement de votre projet immobilier.
               </p>
             </div>
 
-            <div className="text-right bg-slate-50 border rounded-xl px-4 py-2.5">
-              <div className="text-xs text-slate-500">Progression</div>
-              <div className="text-lg font-bold text-slate-900">
-                {pourcentage} %{' '}
-                <span className="text-xs font-normal text-slate-500">
-                  ({nbValidees}/{etapes.length})
+            <div className="shrink-0 bg-slate-50 border border-slate-200/80 rounded-2xl px-5 py-3.5 min-w-[170px]">
+              <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+                Avancement global
+              </div>
+              <div className="flex items-baseline gap-2 mt-1">
+                <span className="text-3xl font-bold tracking-tight text-slate-900">
+                  {pourcentage}%
+                </span>
+                <span className="text-xs font-medium text-slate-500">
+                  {nbValidees}/{etapes.length} validées
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+          {/* Barre de progression */}
+          <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
             <div
-              className="h-full bg-blue-700 transition-all duration-300"
+              className="h-full bg-gradient-to-r from-blue-600 to-emerald-500 rounded-full transition-all duration-500"
               style={{ width: `${pourcentage}%` }}
             />
           </div>
 
+          {/* Échéances clés */}
           {(dossier.date_reception_offre || dossier.date_signature_notaire) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100">
               {dossier.date_reception_offre && (
-                <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-1">
-                  <div className="font-semibold text-slate-700">Offre de prêt</div>
-                  <div className="text-slate-600">
-                    Réception : {formatDateFr(dossier.date_reception_offre)}
+                <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/70 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
+                    <Calendar className="w-4 h-4 text-blue-600" />
+                    Offre de prêt
+                  </div>
+                  <div className="text-sm text-slate-700">
+                    Réception : <span className="font-semibold text-slate-900">{formatDateFr(dossier.date_reception_offre)}</span>
                   </div>
                   {echeances?.dateScrivener && (
-                    <div className="text-blue-700">
+                    <div className="text-xs text-blue-700 font-medium">
                       Fin délai Scrivener (+11j) : {formatDateFr(echeances.dateScrivener)}
                     </div>
                   )}
                   {echeances?.dateValiditeOffre && (
-                    <div className="text-slate-600">
-                      Fin validité (30j) : {formatDateFr(echeances.dateValiditeOffre)}
+                    <div className="text-xs text-slate-500">
+                      Fin de validité (30j) : {formatDateFr(echeances.dateValiditeOffre)}
                     </div>
                   )}
                 </div>
               )}
 
               {dossier.date_signature_notaire && (
-                <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-1">
-                  <div className="font-semibold text-slate-700">Signature notaire</div>
-                  <div className="text-slate-600">
-                    Date prévue : {formatDateFr(dossier.date_signature_notaire)}
+                <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/70 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
+                    <Home className="w-4 h-4 text-emerald-600" />
+                    Signature notaire
+                  </div>
+                  <div className="text-sm text-slate-700">
+                    Date prévue : <span className="font-semibold text-slate-900">{formatDateFr(dossier.date_signature_notaire)}</span>
                   </div>
                   {echeances?.limiteAppelFondsJ6 && (
-                    <div className="text-slate-600">
+                    <div className="text-xs text-slate-600">
                       Appel de fonds (J-6 ouvrés) : {formatDateFr(echeances.limiteAppelFondsJ6)}
                     </div>
                   )}
                   {echeances?.limiteApportJ4 && (
-                    <div className="text-slate-600">
-                      Apport (J-4 ouvrés) : {formatDateFr(echeances.limiteApportJ4)}
+                    <div className="text-xs text-slate-500">
+                      Apport personnel (J-4 ouvrés) : {formatDateFr(echeances.limiteApportJ4)}
                     </div>
                   )}
                 </div>
@@ -289,27 +327,32 @@ export default function SuiviClient() {
           )}
         </div>
 
-        {/* Message global du courtier */}
+        {/* Note globale du courtier */}
         {dossier.note_courtier?.trim() && (
-          <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-5 space-y-1">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-blue-800">
-              Message de votre courtier
-            </h2>
-            <p className="text-sm text-slate-800 whitespace-pre-line">
-              {dossier.note_courtier}
-            </p>
+          <div className="bg-blue-50/80 border border-blue-200/80 rounded-3xl p-5 sm:p-6 flex items-start gap-3.5">
+            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <MessageSquare className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                Message de votre courtier
+              </h2>
+              <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                {dossier.note_courtier}
+              </p>
+            </div>
           </div>
         )}
 
-        {/* Frise horizontale interactive des 16 étapes */}
-        <div className="bg-white rounded-2xl border shadow-sm p-5 sm:p-8 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Parcours horizontal interactif des 16 étapes */}
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-8 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">
                 Votre parcours ({etapes.length} étapes)
               </h2>
-              <p className="text-xs text-slate-500">
-                Étape {indexActif + 1} sur {etapes.length} — utilisez les flèches ou cliquez sur une étape
+              <p className="text-xs text-slate-500 mt-0.5">
+                Étape {indexActif + 1} sur {etapes.length} — cliquez ou utilisez les flèches du clavier (← / →)
               </p>
             </div>
 
@@ -319,26 +362,26 @@ export default function SuiviClient() {
                 onClick={() => allerVersEtape(indexActif - 1)}
                 disabled={indexActif <= 0}
                 aria-label="Étape précédente"
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 disabled:opacity-35 disabled:pointer-events-none transition"
               >
                 <ChevronLeft className="w-4 h-4" />
-                Gauche
+                Précédente
               </button>
               <button
                 type="button"
                 onClick={() => allerVersEtape(indexActif + 1)}
                 disabled={indexActif >= etapes.length - 1}
                 aria-label="Étape suivante"
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 disabled:opacity-35 disabled:pointer-events-none transition"
               >
-                Droite
+                Suivante
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
 
           {/* Mini-piste horizontale des 16 étapes */}
-          <div className="overflow-x-auto pb-2">
+          <div className="overflow-x-auto">
             <div className="flex items-center min-w-max px-3 py-4">
               {etapes.map((etape, idx) => {
                 const estSelectionnee = idx === indexActif;
@@ -358,12 +401,15 @@ export default function SuiviClient() {
                 return (
                   <div key={etape.id} className="flex items-center">
                     <button
+                      ref={(el) => {
+                        pastillesRefs.current[idx] = el;
+                      }}
                       type="button"
                       onClick={() => allerVersEtape(idx)}
                       title={`Étape ${idx + 1} : ${etape.titre}`}
-                      className={`w-8 h-8 rounded-full border text-xs font-bold flex items-center justify-center transition ${pastilleClasses} ${
+                      className={`w-9 h-9 rounded-full border text-xs font-bold flex items-center justify-center transition-all duration-200 ${pastilleClasses} ${
                         estSelectionnee
-                          ? 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white scale-110'
+                          ? 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white scale-110 shadow-sm'
                           : ''
                       }`}
                     >
@@ -371,7 +417,7 @@ export default function SuiviClient() {
                     </button>
                     {idx < etapes.length - 1 && (
                       <div
-                        className={`w-5 sm:w-7 h-0.5 ${
+                        className={`w-5 sm:w-7 h-0.5 transition-colors ${
                           estValide ? 'bg-emerald-400' : 'bg-slate-200'
                         }`}
                       />
@@ -382,32 +428,32 @@ export default function SuiviClient() {
             </div>
           </div>
 
-          {/* Carte détaillée de l'étape sélectionnée */}
+          {/* Carte focus de l'étape active */}
           {etapeCourante && (
             <div
-              className={`rounded-2xl border p-5 sm:p-6 transition-all duration-300 ${
+              className={`rounded-3xl border p-6 sm:p-7 transition-all duration-300 ${
                 etapeCourante.statut === 'en_cours'
-                  ? 'bg-amber-50/40 border-2 border-amber-400 shadow-lg shadow-amber-100/70'
+                  ? 'bg-gradient-to-br from-amber-50/80 via-white to-amber-50/40 border-2 border-amber-400 shadow-lg shadow-amber-100/70'
                   : etapeCourante.statut === 'valide'
-                  ? 'bg-emerald-50/30 border-emerald-200 shadow-sm'
-                  : 'bg-slate-50/60 border-slate-200 shadow-sm'
+                  ? 'bg-gradient-to-br from-emerald-50/50 to-white border-emerald-200 shadow-sm'
+                  : 'bg-slate-50/70 border-slate-200/90 shadow-sm'
               }`}
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                   <div
-                    className={`shrink-0 rounded-2xl flex items-center justify-center ${
+                    className={`shrink-0 rounded-2xl flex items-center justify-center transition-all ${
                       etapeCourante.statut === 'en_cours'
-                        ? 'w-14 h-14 sm:w-16 sm:h-16 bg-amber-500 text-white shadow-md ring-4 ring-amber-100'
+                        ? 'w-16 h-16 bg-amber-500 text-white shadow-md ring-4 ring-amber-100'
                         : etapeCourante.statut === 'valide'
-                        ? 'w-12 h-12 sm:w-14 sm:h-14 bg-emerald-500 text-white'
-                        : 'w-12 h-12 sm:w-14 sm:h-14 bg-white border border-slate-200 text-slate-500'
+                        ? 'w-14 h-14 bg-emerald-500 text-white shadow-sm'
+                        : 'w-14 h-14 bg-white border border-slate-200 text-slate-500'
                     }`}
                   >
                     <IconeCourante
                       className={
                         etapeCourante.statut === 'en_cours'
-                          ? 'w-7 h-7 sm:w-8 sm:h-8'
+                          ? 'w-8 h-8'
                           : 'w-6 h-6'
                       }
                       strokeWidth={2}
@@ -429,8 +475,8 @@ export default function SuiviClient() {
                     <h3
                       className={`font-bold text-slate-900 mt-0.5 ${
                         etapeCourante.statut === 'en_cours'
-                          ? 'text-lg sm:text-xl'
-                          : 'text-base sm:text-lg'
+                          ? 'text-xl sm:text-2xl'
+                          : 'text-lg sm:text-xl'
                       }`}
                     >
                       {etapeCourante.titre}
@@ -440,7 +486,7 @@ export default function SuiviClient() {
 
                 {badgeCourant && (
                   <span
-                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full border self-start sm:self-auto shrink-0 ${badgeCourant.classes}`}
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-full border self-start sm:self-auto shrink-0 ${badgeCourant.classes}`}
                   >
                     {etapeCourante.statut === 'en_cours' && (
                       <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
@@ -451,7 +497,7 @@ export default function SuiviClient() {
               </div>
 
               {etapeCourante.commentaire?.trim() && (
-                <div className="mt-4 text-xs sm:text-sm rounded-xl px-4 py-3 bg-white border border-slate-200/90 text-slate-700">
+                <div className="mt-5 text-sm rounded-2xl px-4 py-3.5 bg-white border border-slate-200/80 text-slate-700 leading-relaxed">
                   <span className="font-semibold text-slate-900">Commentaire : </span>
                   {etapeCourante.commentaire}
                 </div>
@@ -459,12 +505,12 @@ export default function SuiviClient() {
             </div>
           )}
 
-          {/* Rail horizontal scrollable de toutes les cartes d'étapes */}
+          {/* Rail horizontal scrollable des 16 cartes */}
           <div className="pt-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
               Aperçu horizontal du parcours
             </div>
-            <div className="flex items-stretch gap-4 overflow-x-auto px-1 py-3 snap-x snap-mandatory">
+            <div className="flex items-stretch gap-4 overflow-x-auto px-2 py-3 snap-x snap-mandatory">
               {etapes.map((etape, idx) => {
                 const Icone = getIconeEtape(idx);
                 const badge = badgeStatut(etape.statut);
@@ -534,7 +580,7 @@ export default function SuiviClient() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center justify-between gap-2 pt-1 min-h-[24px]">
                       {badge ? (
                         <span
                           className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${badge.classes}`}
@@ -560,42 +606,6 @@ export default function SuiviClient() {
             </div>
           </div>
         </div>
-
-        {/* Correspondants */}
-        {corr &&
-          (corr.notaire.notaire ||
-            corr.notaire.telephone ||
-            corr.banque.conseiller ||
-            corr.banque.telephone) && (
-            <div className="bg-white rounded-2xl border shadow-sm p-6 space-y-3">
-              <h2 className="text-base font-bold text-slate-900">Vos correspondants</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                {(corr.notaire.notaire || corr.notaire.telephone) && (
-                  <div className="border rounded-xl p-3.5 bg-slate-50 space-y-1">
-                    <div className="text-xs font-semibold uppercase text-slate-500">Notaire</div>
-                    {corr.notaire.notaire && (
-                      <div className="font-medium text-slate-900">{corr.notaire.notaire}</div>
-                    )}
-                    {corr.notaire.telephone && (
-                      <div className="text-xs text-slate-600">{corr.notaire.telephone}</div>
-                    )}
-                  </div>
-                )}
-
-                {(corr.banque.conseiller || corr.banque.telephone) && (
-                  <div className="border rounded-xl p-3.5 bg-slate-50 space-y-1">
-                    <div className="text-xs font-semibold uppercase text-slate-500">Banque</div>
-                    {corr.banque.conseiller && (
-                      <div className="font-medium text-slate-900">{corr.banque.conseiller}</div>
-                    )}
-                    {corr.banque.telephone && (
-                      <div className="text-xs text-slate-600">{corr.banque.telephone}</div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
       </div>
     </div>
   );
