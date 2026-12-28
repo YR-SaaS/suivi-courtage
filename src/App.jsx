@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import RouteProtegee from './components/RouteProtegee';
 import Login from './pages/Login';
 import DashboardCourtier from './pages/DashboardCourtier';
 import SuiviClient from './pages/SuiviClient';
@@ -10,7 +11,14 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/dashboard" element={<DashboardCourtier />} />
+        <Route
+          path="/dashboard"
+          element={
+            <RouteProtegee>
+              <DashboardCourtier />
+            </RouteProtegee>
+          }
+        />
         <Route path="/suivi" element={<SuiviClient />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
